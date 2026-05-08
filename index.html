@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Hypercar Racing 3D - Deportivo Extremo</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Arial', 'Segoe UI', 'Orbitron', monospace; }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 24px;
+            border-radius: 8px;
+            backdrop-filter: blur(5px);
+            z-index: 100;
+            pointer-events: none;
+            font-family: monospace;
+            border-left: 5px solid #ff5500;
+            box-shadow: 0 0 15px rgba(0,0,0,0.5);
+        }
+        #speedometer {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            color: #ffaa00;
+            background: rgba(0,0,0,0.8);
+            padding: 15px 25px;
+            border-radius: 50%;
+            font-size: 32px;
+            font-weight: bold;
+            font-family: 'Orbitron', monospace;
+            text-align: center;
+            z-index: 100;
+            pointer-events: none;
+            border: 2px solid #ff5500;
+            box-shadow: 0 0 20px rgba(0,0,0,0.7);
+            backdrop-filter: blur(4px);
+            min-width: 140px;
+        }
+        #speed-unit { font-size: 16px; color: #ccc; }
+        #timer {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: cyan;
+            background: rgba(0,0,0,0.7);
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-size: 24px;
+            font-weight: bold;
+            font-family: monospace;
+            z-index: 100;
+            pointer-events: none;
+        }
+        #lap-counter {
+            position: absolute;
+            top: 90px;
+            right: 20px;
+            color: #fff;
+            background: rgba(0,0,0,0.6);
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 18px;
+            font-family: monospace;
+            z-index: 100;
+        }
+        #controls-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: rgba(255,255,255,0.6);
+            background: rgba(0,0,0,0.5);
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-family: monospace;
+            z-index: 100;
+            pointer-events: none;
+        }
+        @keyframes pulse {
+            0% { border-color: #ff5500; box-shadow: 0 0 5px #ff5500; }
+            100% { border-color: #ffaa00; box-shadow: 0 0 20px #ffaa00; }
+        }
+        .highlight {
+            animation: pulse 0.5s ease-in-out;
+        }
+        </style>
+</head>
+<body>
+    <div id="info">
+        🏁 HYPERCAR RACING 3D 🏁 | Vuelta Rápida: <span id="best-lap">--:--:--</span>
+    </div>
+    <div id="timer">
+        🏆 <span id="lap-time">0.00</span> s
+    </div>
+    <div id="lap-counter">
+        📍 VUELTA: <span id="current-lap">1</span> / 3
+    </div>
+    <div id="speedometer">
+        <span id="speed-val">0</span><span id="speed-unit"> km/h</span>
+    </div>
+    <div id="controls-hint">
+        🎮 [W/A/S/D] o [🔼 🔽 ◀ ▶] | ESPACIO: Frenado brusco | R: Reiniciar posición
+    </div>
+
+    <!-- Importar Three.js y extras -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+        // --- INICIALIZACIÓN DEL MOTOR 3D ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x071a3b);
+        scene.fog = new THREE.FogExp2(0x071a3b, 0.008);
+        
+        // Cámara en tercera persona
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 4, -8);
+        camera.lookAt(0, 0, 5);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true; // Sombras para realismo
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+        
+        // CSS2DRenderer para textos encima de los coches rivales
+        const labelRenderer = new CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+        
+        // --- LUZ Y AMBIENTE ---
+        // Luz ambiental
+        const ambientLight = new THREE.AmbientLight(0x404060);
+        scene.add(ambientLight);
+        // Luz direccional principal
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(5, 12, 4);
+        dirLight.castShadow = true;
+        dirLight.receiveShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+        // Luz de relleno trasera
+        const backLight = new THREE.PointLight(0x4466cc, 0.5);
+        backLight.position.set(-2, 3, -5);
+        scene.add(backLight);
+        // Luces de suelo (efecto)
+        const fillLight = new THREE.PointLight(0xffaa66, 0.4);
+        fillLight.position.set(1, 2, 3);
+        scene.add(fillLight);
+        
+        // --- SUELO / CARRETERA CON EFECTOS ---
+        const trackColorMat = new THREE.MeshStandardMaterial({ color: 0x1a1f2e, roughness: 0.7, metalness: 0.1 });
+        const groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), trackColorMat);
+        groundPlane.rotation.x = -Math.PI / 2;
+        groundPlane.position.y = -0.2;
+        groundPlane.receiveShadow = true;
+        scene.add(groundPlane);
+        
+        // Líneas de carril (decorativas)
+        const lineMat = new THREE.MeshStandardMaterial({ color: 0xffdd88, emissive: 0x442200 });
+        for (let i = -80; i <= 80; i += 4) {
+            const line = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 2.5), lineMat);
+            line.position.set(i, -0.1, 0);
+            line.receiveShadow = true;
+            scene.add(line);
+        }
+        
+        // Postes reflectantes en bordes
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0xccaa55, emissive: 0x331100 });
+        for (let z = -30; z <= 50; z += 6) {
+            const poleLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 1, 6), poleMat);
+            poleLeft.position.set(-4.2, 0.2, z);
+            poleLeft.castShadow = true;
+            scene.add(poleLeft);
+            const poleRight = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 1, 6), poleMat);
+            poleRight.position.set(4.2, 0.2, z);
+            poleRight.castShadow = true;
+            scene.add(poleRight);
+        }
+        
+        // Árboles / ambiente
+        const treeMatTrunk = new THREE.MeshStandardMaterial({ color: 0x8B5A2B });
+        const treeMatLeaves = new THREE.MeshStandardMaterial({ color: 0x3c9e3c });
+        for (let i = -12; i <= 12; i+=3) {
+            if (Math.abs(i) < 5) continue;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 1.2, 5), treeMatTrunk);
+            trunk.position.set(i, -0.2, -12);
+            trunk.castShadow = true;
+            scene.add(trunk);
+            const leaves = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.2, 8), treeMatLeaves);
+            leaves.position.set(i, 0.5, -12);
+            leaves.castShadow = true;
+            scene.add(leaves);
+        }
+        
+        // --- CREACIÓN DEL COCHE JUGADOR (deportivo estilizado)---
+        const carGroup = new THREE.Group();
+        // Carrocería
+        const bodyGeo = new THREE.BoxGeometry(0.9, 0.4, 1.8);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xdd2e44, metalness: 0.85, roughness: 0.2, emissive: 0x220000 });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        body.position.y = 0.2;
+        carGroup.add(body);
+        // Techo/alerón
+        const roofGeo = new THREE.BoxGeometry(0.6, 0.25, 1.0);
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.7 });
+        const roof = new THREE.Mesh(roofGeo, roofMat);
+        roof.position.y = 0.5;
+        roof.castShadow = true;
+        carGroup.add(roof);
+        // Alerón trasero
+        const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.2), new THREE.MeshStandardMaterial({ color: 0xff6600, emissive: 0x441100 }));
+        spoiler.position.set(0, 0.55, -0.85);
+        spoiler.castShadow = true;
+        carGroup.add(spoiler);
+        // Faros delanteros
+        const headMat = new THREE.MeshStandardMaterial({ color: 0xffaa66, emissive: 0xff4411 });
+        const leftHead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), headMat);
+        leftHead.position.set(-0.35, 0.22, 0.92);
+        const rightHead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), headMat);
+        rightHead.position.set(0.35, 0.22, 0.92);
+        carGroup.add(leftHead);
+        carGroup.add(rightHead);
+        // Ruedas
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.6, roughness: 0.4 });
+        const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.4, 24);
+        const positions = [[-0.65, 0.1, -0.75], [0.65, 0.1, -0.75], [-0.65, 0.1, 0.75], [0.65, 0.1, 0.75]];
+        positions.forEach(pos => {
+            const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+            wheel.rotation.z = Math.PI/2;
+            wheel.position.set(pos[0], pos[1], pos[2]);
+            wheel.castShadow = true;
+            carGroup.add(wheel);
+        });
+        scene.add(carGroup);
+        
+        // Variables de movimiento
+        let carVelocity = 0;
+        let carAngle = 0;
+        let steerInput = 0;
+        let acceleration = 0;
+        const MAX_SPEED = 280;
+        const ACC_FORCE = 8.5;
+        const BRAKE_FORCE = 12;
+        const TURN_SPEED_FACTOR = 0.055;
+        const DRAG = 0.98;
+        
+        // Posición inicial
+        carGroup.position.set(0, 0.1, 0);
+        carGroup.rotation.y = 0;
+        
+        // --- RIVALES IA (4 coches)---
+        const rivalColors = [0x3a86ff, 0x9c27b0, 0x00bb8c, 0xffbe3c];
+        const rivals = [];
+        const rivalStartPos = [[-1.2, 0, -6], [1.3, 0, -9], [-1.5, 0, -14], [1.4, 0, -18]];
+        
+        rivalStartPos.forEach((pos, idx) => {
+            const group = new THREE.Group();
+            const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.38, 1.75), new THREE.MeshStandardMaterial({ color: rivalColors[idx], metalness: 0.75, roughness: 0.25 }));
+            rBody.castShadow = true;
+            rBody.position.y = 0.2;
+            group.add(rBody);
+            const rRoof = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.95), new THREE.MeshStandardMaterial({ color: 0x111122 }));
+            rRoof.position.y = 0.48;
+            group.add(rRoof);
+            const rWheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.35, 16);
+            const rWheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+            [[-0.6, 0.1, -0.7], [0.6, 0.1, -0.7], [-0.6, 0.1, 0.7], [0.6, 0.1, 0.7]].forEach(wpos => {
+                const w = new THREE.Mesh(rWheelGeo, rWheelMat);
+                w.rotation.z = Math.PI/2;
+                w.position.set(wpos[0], wpos[1], wpos[2]);
+                group.add(w);
+            });
+            group.position.set(pos[0], 0.1, pos[1]);
+            scene.add(group);
+            
+            // Etiqueta CSS2D con nombre
+            const div = document.createElement('div');
+            div.textContent = `🏎️ RIVAL ${idx+1}`;
+            div.style.color = '#ffaa44';
+            div.style.fontSize = '14px';
+            div.style.fontWeight = 'bold';
+            div.style.textShadow = '1px 1px black';
+            div.style.background = 'rgba(0,0,0,0.6)';
+            div.style.padding = '2px 8px';
+            div.style.borderRadius = '12px';
+            div.style.border = '1px solid gold';
+            const label = new CSS2DObject(div);
+            label.position.set(0, 1.1, 0);
+            group.add(label);
+            
+            rivals.push({
+                mesh: group,
+                speed: 0,
+                angle: 0,
+                posZ: pos[1],
+                posX: pos[0],
+                label: label,
+                maxSpeed: 160 + Math.random() * 45,
+                acc: 3 + Math.random() * 2
+            });
+        });
+        
+        // --- MARCAS DE DISTANCIA Y SISTEMA DE VUELTAS ---
+        // Puntos de control virtuales. Usaremos trigger en Z (eje longitudinal)
+        let lapCount = 1;
+        let bestLapTime = Infinity;
+        let currentLapStartTime = performance.now() / 1000;
+        let lapTimerRunning = true;
+        let justPassedLine = false;
+        const CHECKPOINT_Z = 35;  // línea de meta/salida en Z+35
+        
+        // Actualizaciones UI
+        const speedElem = document.getElementById('speed-val');
+        const lapTimeElem = document.getElementById('lap-time');
+        const currentLapElem = document.getElementById('current-lap');
+        const bestLapElem = document.getElementById('best-lap');
+        
+        function formatTime(seconds) {
+            if (!isFinite(seconds)) return "--:--:--";
+            const secs = Math.floor(seconds % 60);
+            const mins = Math.floor(seconds / 60);
+            return `${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}:${Math.floor((seconds % 1)*100).toString().padStart(2,'0')}`;
+        }
+        
+        // --- CÁMARA DINÁMICA TERCERA PERSONA ---
+        function updateCamera() {
+            const carPos = carGroup.position;
+            const targetPos = new THREE.Vector3(
+                carPos.x * 0.3,
+                carPos.y + 2.2,
+                carPos.z - 5.5 + (carVelocity / MAX_SPEED) * 1.2
+            );
+            camera.position.lerp(targetPos, 0.1);
+            camera.lookAt(carPos.x, carPos.y + 0.5, carPos.z + 4);
+        }
+        
+        // --- COLISIONES SENCILLAS CON BORDES DE CARRETERA ---
+        function handleBoundaries() {
+            const xPos = carGroup.position.x;
+            if (xPos > 4.2) {
+                carGroup.position.x = 4.2;
+                carVelocity *= 0.95;
+            }
+            if (xPos < -4.2) {
+                carGroup.position.x = -4.2;
+                carVelocity *= 0.95;
+            }
+            // Colisión con rivales (simple)
+            for (let i = 0; i < rivals.length; i++) {
+                const rival = rivals[i];
+                const dx = carGroup.position.x - rival.mesh.position.x;
+                const dz = carGroup.position.z - rival.mesh.position.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist < 1.05) {
+                    // Empuje y penalización de velocidad
+                    const angleColl = Math.atan2(dz, dx);
+                    const pushForce = 2.5;
+                    carGroup.position.x += Math.cos(angleColl) * 0.25;
+                    carGroup.position.z += Math.sin(angleColl) * 0.25;
+                    carVelocity = Math.max(carVelocity - 18, 20);
+                    // Efecto visual pequeño: destello
+                    document.getElementById('speedometer').classList.add('highlight');
+                    setTimeout(() => document.getElementById('speedometer').classList.remove('highlight'), 200);
+                }
+            }
+        }
+        
+        // --- IA DE RIVALES que siguen la pista y evitan paredes---
+        function updateRivals(deltaTime) {
+            for (let i = 0; i < rivals.length; i++) {
+                const r = rivals[i];
+                // Acelerar hacia su maxSpeed
+                let targetSpeed = r.maxSpeed;
+                // Efecto de arrastre natural
+                r.speed += (targetSpeed - r.speed) * 0.1 * deltaTime * 2;
+                r.speed = Math.min(r.speed, targetSpeed);
+                // Movimiento en Z
+                r.mesh.position.z += r.speed * deltaTime * 0.35;
+                // IA de dirección para mantenerse en carril y evitar salirse
+                let steer = 0;
+                if (r.mesh.position.x > 2.0) steer = -0.8;
+                else if (r.mesh.position.x < -2.0) steer = 0.8;
+                else {
+                    // Tendencia central
+                    steer = - (r.mesh.position.x * 0.35);
+                }
+                r.mesh.position.x += steer * deltaTime * 1.8;
+                // Limitar zona
+                r.mesh.position.x = Math.min(3.9, Math.max(-3.9, r.mesh.position.x));
+                // Rotación sutil
+                r.mesh.rotation.y = steer * 0.25;
+                // Reset si se queda muy atrás o pasa por meta
+                if (r.mesh.position.z > 40) {
+                    r.mesh.position.z = -25;
+                    r.mesh.position.x = (Math.random() - 0.5) * 3;
+                }
+                if (r.mesh.position.z < -35) {
+                    r.mesh.position.z = 38;
+                }
+            }
+        }
+        
+        // --- CONTROL DE TECLADO ---
+        const keyState = {
+            ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false,
+            w: false, s: false, a: false, d: false, Space: false
+        };
+        
+        window.addEventListener('keydown', (e) => {
+            const key = e.key;
+            if (keyState.hasOwnProperty(key)) keyState[key] = true;
+            if (key === ' ' || key === 'Space') {
+                keyState.Space = true;
+                e.preventDefault();
+            }
+            if (key === 'r' || key === 'R') {
+                // Reiniciar posición del coche a la pista (sin perder vuelta)
+                carGroup.position.set(0, 0.1, 0);
+                carVelocity = Math.max(carVelocity, 30);
+                carAngle = 0;
+                carGroup.rotation.y = 0;
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            const key = e.key;
+            if (keyState.hasOwnProperty(key)) keyState[key] = false;
+            if (key === ' ' || key === 'Space') keyState.Space = false;
+        });
+        
+        // --- FUNCIÓN PRINCIPAL DE MOVIMIENTO Y FÍSICAS ---
+        let lastTime = performance.now();
+        
+        function updateVehicle(delta) {
+            // Entradas: aceleración y freno
+            let accelInput = (keyState.ArrowUp || keyState.w) ? 1 : 0;
+            let brakeInput = (keyState.ArrowDown || keyState.s) ? 1 : 0;
+            if (keyState.Space) brakeInput = 1.5; // freno fuerte
+            
+            if (accelInput > 0) {
+                carVelocity += ACC_FORCE * delta;
+            }
+            if (brakeInput > 0) {
+                carVelocity -= BRAKE_FORCE * delta * (keyState.Space ? 2.2 : 1);
+            }
+            // Resistencia aerodinámica
+            carVelocity *= (1 - (DRAG * delta));
+            // Limitar velocidad
+            carVelocity = Math.min(MAX_SPEED, Math.max(0, carVelocity));
+            
+            // Dirección (steering)
+            let steerDir = 0;
+            if (keyState.ArrowLeft || keyState.a) steerDir = 1;
+            if (keyState.ArrowRight || keyState.d) steerDir = -1;
+            // El giro depende de la velocidad
+            let turnScale = TURN_SPEED_FACTOR * (carVelocity / MAX_SPEED) * 1.2;
+            turnScale = Math.min(0.08, turnScale);
+            carAngle += steerDir * turnScale * delta * 45;
+            carAngle = Math.min(0.9, Math.max(-0.9, carAngle));
+            carGroup.rotation.y = carAngle;
+            
+            // Movimiento en coordenadas locales: avance en Z global según orientación
+            const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(carGroup.quaternion);
+            carGroup.position.x += forward.x * carVelocity * delta * 0.7;
+            carGroup.position.z += forward.z * carVelocity * delta * 0.7;
+            
+            // Límites de borde
+            handleBoundaries();
+            
+            // Actualizar velocímetro
+            speedElem.innerText = Math.floor(carVelocity);
+            
+            // Sistema de vueltas (cruce línea meta en Z > check)
+            if (carGroup.position.z > CHECKPOINT_Z && !justPassedLine) {
+                justPassedLine = true;
+                const nowTime = performance.now() / 1000;
+                const lapTime = nowTime - currentLapStartTime;
+                if (lapCount <= 3) {
+                    lapTimeElem.innerText = lapTime.toFixed(2);
+                    if (lapCount > 1 && lapTime < bestLapTime) {
+                        bestLapTime = lapTime;
+                        bestLapElem.innerText = formatTime(bestLapTime);
+                    }
+                    currentLapStartTime = nowTime;
+                    lapCount++;
+                    currentLapElem.innerText = lapCount;
+                    if (lapCount > 3) {
+                        // Finaliza victoria virtual (mostrar mensaje)
+                        const msg = document.createElement('div');
+                        msg.innerText = '🏆 CARRERA COMPLETADA 🏆';
+                        msg.style.position = 'absolute';
+                        msg.style.top = '40%';
+                        msg.style.left = '30%';
+                        msg.style.background = 'gold';
+                        msg.style.color = 'black';
+                        msg.style.padding = '20px';
+                        msg.style.fontSize = '32px';
+                        msg.style.fontWeight = 'bold';
+                        msg.style.zIndex = 200;
+                        msg.style.borderRadius = '20px';
+                        document.body.appendChild(msg);
+                        setTimeout(() => msg.remove(), 4000);
+                        // Congelar temporizador
+                        lapTimerRunning = false;
+                    }
+                }
+            }
+            if (carGroup.position.z < CHECKPOINT_Z - 2) {
+                justPassedLine = false;
+            }
+            
+            // Efecto de derrape visual (opcional)
+            if (Math.abs(steerDir) > 0.1 && carVelocity > 100) {
+                // pequeña chispa... solo efecto visual de color en bordes
+                const speedDiv = document.getElementById('speedometer');
+                speedDiv.style.borderColor = '#ff8844';
+                setTimeout(() => speedDiv.style.borderColor = '#ff5500', 100);
+            }
+        }
+        
+        // --- ANIMACIÓN Y BUCLE PRINCIPAL ---
+        let previousTimestamp = 0;
+        function animate(time = 0) {
+            const delta = Math.min(0.033, (time - previousTimestamp) / 1000);
+            previousTimestamp = time;
+            if (delta <= 0) requestAnimationFrame(animate); else {
+                if (lapTimerRunning) {
+                    updateVehicle(delta);
+                    updateRivals(delta);
+                    updateCamera();
+                    
+                    // Actualiza el tiempo de vuelta actual si la carrera continúa
+                    if (lapCount <= 3) {
+                        const currentLapVal = (performance.now() / 1000) - currentLapStartTime;
+                        lapTimeElem.innerText = currentLapVal.toFixed(2);
+                    }
+                }
+                // Renderizado
+                renderer.render(scene, camera);
+                labelRenderer.render(scene, camera);
+                requestAnimationFrame(animate);
+            }
+        }
+        
+        // Iniciar con pequeño reset de tiempos
+        currentLapStartTime = performance.now() / 1000;
+        requestAnimationFrame(animate);
+        
+        // Redimensionamiento
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // añadir sonido simulado?
+        console.log("🔥 Juego Hypercar 3D iniciado! Usa WASD o flechas, 3 vueltas 🔥");
+    </script>
+</body>
+</html>
